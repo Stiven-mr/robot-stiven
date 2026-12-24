@@ -1,5 +1,5 @@
 class PIDController:
-    """PID controller dasar dengan batas keluaran."""
+    """PID controller dengan output limits dan anti-windup."""
 
     def __init__(self, kp, ki, kd, output_limits=(-100.0, 100.0)):
         self.kp = float(kp)
@@ -20,7 +20,7 @@ class PIDController:
         self.previous_error = None
 
     def update(self, setpoint, measurement, dt):
-        """Menghitung keluaran PID berdasarkan data pengukuran."""
+        """Menghitung keluaran PID dengan perlindungan anti-windup."""
         if dt <= 0:
             raise ValueError("dt harus lebih besar dari nol.")
 
@@ -28,18 +28,40 @@ class PIDController:
 
         proportional = self.kp * error
 
-        # PID dasar: integral belum menggunakan anti-windup.
-        self.integral += error * dt
-        integral = self.ki * self.integral
-
         if self.previous_error is None:
             derivative = 0.0
         else:
             derivative = self.kd * (error - self.previous_error) / dt
 
-        output = proportional + integral + derivative
+        # Hitung kandidat integral dan output.
+        candidate_integral = self.integral + error * dt
 
-        # Membatasi keluaran, tetapi integral tetap terakumulasi.
+        candidate_output = (
+            proportional
+            + self.ki * candidate_integral
+            + derivative
+        )
+
+        # Conditional integration: cegah integral memperparah saturasi.
+        pushes_above_limit = (
+            candidate_output > self.max_output
+            and self.ki * error > 0
+        )
+
+        pushes_below_limit = (
+            candidate_output < self.min_output
+            and self.ki * error < 0
+        )
+
+        if not pushes_above_limit and not pushes_below_limit:
+            self.integral = candidate_integral
+
+        output = (
+            proportional
+            + self.ki * self.integral
+            + derivative
+        )
+
         output = max(self.min_output, min(self.max_output, output))
 
         self.previous_error = error
